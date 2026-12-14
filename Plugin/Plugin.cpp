@@ -299,6 +299,20 @@ static bool HasAuthorizedLabelsForResource(bool& granted,
   return false; // we could not check labels
 }
 
+static bool IsSystemResource(const OrthancPlugins::IAuthorizationParser::AccessedResources& accesses)
+{
+  for (OrthancPlugins::IAuthorizationParser::AccessedResources::const_iterator
+      access = accesses.begin(); access != accesses.end(); ++access)
+  {
+    if (access->GetLevel() == OrthancPlugins::AccessLevel_System)
+    {
+      return true; 
+    }
+  }
+
+  return false;
+}
+
 
 static bool CheckAuthorizedLabelsForResource(bool& granted,
                                              const std::string& uri,
@@ -329,6 +343,13 @@ static bool CheckAuthorizedLabelsForResource(bool& granted,
     {
       granted = false;  // if a user does not have access to all labels, he can not have access to a list of resources
       return true; // we could check labels
+    }
+
+    if (IsSystemResource(accesses))
+    {
+      // we can not check labels at system level so this means that the system level resource IS considered accessible whatever the labels
+      granted = true;
+      return true; 
     }
 
     return HasAuthorizedLabelsForResource(granted, accesses, profile);
@@ -475,7 +496,7 @@ static bool TestRequiredPermissions(bool& hasUserRequiredPermissions,
   if (authorizationService_->HasUserPermission(requiredPermissions, profile))
   {
     LOG(INFO) << msg << " -> granted to user '" << profile.name << "'";
-    hasUserRequiredPermissions = true;
+    hasUserRequiredPermissions = false;
 
     // check labels permissions
     std::string msg2 = std::string("Testing whether user has the authorized_labels to access '") + uri + "'";
@@ -485,6 +506,7 @@ static bool TestRequiredPermissions(bool& hasUserRequiredPermissions,
     {
       if (hasAuthorizedLabelsForResource)
       {
+        hasUserRequiredPermissions = true;
         LOG(INFO) << msg2 << " -> granted";
 
         if (enableAuditLogs_)
@@ -497,6 +519,11 @@ static bool TestRequiredPermissions(bool& hasUserRequiredPermissions,
         LOG(INFO) << msg2 << " -> not granted";
         return false; // the labels for this resource prevents access -> stop checking now !
       }
+    }
+    else
+    {
+      LOG(INFO) << msg2 << " -> not granted";
+      return false; // the labels for this resource prevents access or this resource level is not checked -> stop checking now !
     }
   }
   else
